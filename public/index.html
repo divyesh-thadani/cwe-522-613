@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BAC Lab Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f4efe6;
+      --ink: #1b1b1b;
+      --card: #fffaf2;
+      --accent: #cc4e00;
+      --accent-alt: #146356;
+      --muted: #6c6255;
+      --danger: #9c1c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Space Grotesk', sans-serif;
+      background: radial-gradient(circle at 15% 20%, #ffe3bf 0%, var(--bg) 40%),
+                  radial-gradient(circle at 80% 0%, #d8f3dc 0%, rgba(216,243,220,0) 45%),
+                  var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+    .wrap {
+      max-width: 1100px;
+      margin: 20px auto;
+      padding: 16px;
+      display: grid;
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 2px solid #1b1b1b;
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 6px 6px 0 #1b1b1b;
+      animation: rise .45s ease;
+    }
+    @keyframes rise {
+      from { transform: translateY(8px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    h1 { margin: 0 0 8px; font-size: 1.45rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .row > * { flex: 1 1 190px; }
+    input, select, button {
+      width: 100%;
+      padding: 10px;
+      border: 2px solid #1b1b1b;
+      border-radius: 8px;
+      font: inherit;
+      background: #fff;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 700;
+      background: var(--accent);
+      color: #fff;
+    }
+    button.alt { background: var(--accent-alt); }
+    button.warn { background: var(--danger); }
+    pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      background: #1f1f1f;
+      color: #d9ffd5;
+      padding: 10px;
+      border-radius: 8px;
+      min-height: 120px;
+      max-height: 340px;
+      overflow: auto;
+      font-size: 0.86rem;
+    }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+    .badge { font-weight: 700; }
+    .vuln { color: var(--danger); }
+    .safe { color: var(--accent-alt); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>BAC Lab Console</h1>
+      <div class="muted">Run vulnerable and secure API side-by-side and send requests through Burp Proxy (127.0.0.1:8080).</div>
+      <div class="row" style="margin-top:10px;">
+        <select id="mode">
+          <option value="vuln">Vulnerable API (http://localhost:3000)</option>
+          <option value="secure">Secure API (http://localhost:3001)</option>
+        </select>
+        <input id="username" placeholder="username" value="alice" />
+        <input id="password" placeholder="password" value="alice123" />
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <button id="loginBtn">Login</button>
+        <button id="logoutBtn" class="warn">Logout</button>
+      </div>
+      <div style="margin-top:8px;" class="muted">Status: <span id="status" class="badge vuln">Not logged in</span></div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <input id="accountUserId" type="number" value="2" />
+        <button id="accountBtn" class="alt">Get Account by userId</button>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <input id="transferId" type="number" value="103" />
+        <button id="transferBtn" class="alt">Get Transfer by id</button>
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <button id="refreshBtn">Refresh Session</button>
+        <button id="auditBtn">Admin Audit</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Current token (send this to JWT tools in Burp):</div>
+      <pre id="tokenOut"></pre>
+    </div>
+
+    <div class="card">
+      <div class="muted">Response output:</div>
+      <pre id="out"></pre>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      accessToken: '',
+      refreshToken: ''
+    };
+
+    const out = document.getElementById('out');
+    const tokenOut = document.getElementById('tokenOut');
+    const statusEl = document.getElementById('status');
+
+    function base() {
+      return document.getElementById('mode').value === 'secure'
+        ? 'http://localhost:3001'
+        : 'http://localhost:3000';
+    }
+
+    function isSecure() {
+      return document.getElementById('mode').value === 'secure';
+    }
+
+    function setStatus(text, secure) {
+      statusEl.textContent = text;
+      statusEl.className = 'badge ' + (secure ? 'safe' : 'vuln');
+    }
+
+    async function req(path, options = {}) {
+      const headers = Object.assign({}, options.headers || {});
+      if (state.accessToken) {
+        headers.Authorization = 'Bearer ' + state.accessToken;
+      }
+
+      const res = await fetch(base() + path, {
+        ...options,
+        headers
+      });
+
+      const text = await res.text();
+      let parsed;
+      try { parsed = JSON.parse(text); } catch (_) { parsed = { raw: text }; }
+
+      out.textContent = JSON.stringify({ status: res.status, body: parsed }, null, 2);
+      return { status: res.status, body: parsed };
+    }
+
+    function syncTokenView() {
+      tokenOut.textContent = state.accessToken || '(empty)';
+    }
+
+    document.getElementById('loginBtn').onclick = async () => {
+      const username = document.getElementById('username').value;
+      const password = document.getElementById('password').value;
+
+      if (isSecure()) {
+        const r = await req('/v2/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        state.accessToken = r.body.accessToken || '';
+        state.refreshToken = r.body.refreshToken || '';
+        setStatus(state.accessToken ? 'Logged in (secure mode)' : 'Login failed', true);
+      } else {
+        const q = new URLSearchParams({ username, password });
+        const r = await req('/v1/login?' + q.toString(), { method: 'GET' });
+        state.accessToken = r.body.token || '';
+        state.refreshToken = '';
+        setStatus(state.accessToken ? 'Logged in (vulnerable mode)' : 'Login failed', false);
+      }
+
+      syncTokenView();
+    };
+
+    document.getElementById('logoutBtn').onclick = async () => {
+      if (isSecure()) {
+        await req('/v2/logout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: state.refreshToken })
+        });
+      } else {
+        await req('/v1/logout', { method: 'POST' });
+      }
+      state.accessToken = '';
+      state.refreshToken = '';
+      syncTokenView();
+      setStatus('Logged out (client-side clear)', isSecure());
+    };
+
+    document.getElementById('accountBtn').onclick = async () => {
+      const id = document.getElementById('accountUserId').value;
+      await req((isSecure() ? '/v2/account' : '/v1/account') + '?userId=' + encodeURIComponent(id));
+    };
+
+    document.getElementById('transferBtn').onclick = async () => {
+      const id = document.getElementById('transferId').value;
+      await req((isSecure() ? '/v2/transfers/' : '/v1/transfers/') + encodeURIComponent(id));
+    };
+
+    document.getElementById('refreshBtn').onclick = async () => {
+      if (isSecure()) {
+        const r = await req('/v2/session/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: state.refreshToken })
+        });
+        if (r.body.accessToken) {
+          state.accessToken = r.body.accessToken;
+          state.refreshToken = r.body.refreshToken;
+        }
+      } else {
+        const r = await req('/v1/session/refresh', { method: 'POST' });
+        if (r.body.token) {
+          state.accessToken = r.body.token;
+        }
+      }
+      syncTokenView();
+    };
+
+    document.getElementById('auditBtn').onclick = async () => {
+      await req(isSecure() ? '/v2/admin/audit' : '/v1/admin/audit');
+    };
+
+    document.getElementById('mode').onchange = () => {
+      state.accessToken = '';
+      state.refreshToken = '';
+      syncTokenView();
+      out.textContent = '';
+      setStatus('Mode switched: login again', isSecure());
+    };
+
+    syncTokenView();
+  </script>
+</body>
+</html>

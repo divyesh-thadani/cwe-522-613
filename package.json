@@ -1,0 +1,19 @@
+{
+  "name": "bac-cwe522-613-lab",
+  "version": "1.0.0",
+  "description": "Beginner-to-intermediate BAC lab focused on CWE-522 and CWE-613 session/JWT misuse",
+  "main": "src/app.js",
+  "scripts": {
+    "start": "node src/app.js",
+    "start:vuln": "node src/app.js",
+    "start:secure": "node src/secure-app.js",
+    "start:ui": "node src/frontend.js"
+  },
+  "dependencies": {
+    "body-parser": "^1.20.2",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "morgan": "^1.10.0",
+    "uuid": "^11.0.5"
+  }
+}

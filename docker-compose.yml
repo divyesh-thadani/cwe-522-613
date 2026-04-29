@@ -1,0 +1,29 @@
+services:
+  vuln-api:
+    build: .
+    container_name: cwe522613-vuln-api
+    command: npm run start:vuln
+    ports:
+      - "3000:3000"
+
+  secure-api:
+    build: .
+    container_name: cwe522613-secure-api
+    command: npm run start:secure
+    environment:
+      - SECURE_PORT=3001
+      - JWT_SECRET=replace-with-strong-secret
+    ports:
+      - "3001:3001"
+
+  lab-ui:
+    build: .
+    container_name: cwe522613-lab-ui
+    command: npm run start:ui
+    environment:
+      - FRONTEND_PORT=4100
+    ports:
+      - "4100:4100"
+    depends_on:
+      - vuln-api
+      - secure-api
